@@ -5,7 +5,7 @@
 本文件负责把学生最终闯关记录写入飞书多维表格（多维表格 Bitable）。
 不依赖飞书官方 SDK，直接使用 requests 调用飞书 OpenAPI。
 
-环境变量：
+环境变量 / Secrets：
     FEISHU_APP_ID              飞书自建应用 App ID
     FEISHU_APP_SECRET          飞书自建应用 App Secret
     FEISHU_BITABLE_APP_TOKEN   多维表格的 app_token
@@ -13,13 +13,37 @@
     FEISHU_TABLE_ID            多维表格中数据表的 table_id
                               （多维表格 URL中 ?table= 后面的那一段）
 
+    本地开发：从系统环境变量读取
+    Streamlit Community Cloud：从 .streamlit/secrets.toml 读取
+    get_config() 会优先读 st.secrets，读不到再回退到 os.getenv
+
 对外接口：
     get_tenant_access_token()  获取 tenant_access_token 字符串
     save_record(data)          新增一条记录，返回 {"success": bool, "message": str}
 """
 
-import os  # 用于读取环境变量
+import os  # 用于本地开发时读取系统环境变量
+import streamlit as st  # 用于 Streamlit Community Cloud 时读取 st.secrets
 import requests  # 使用 requests 直接调用飞书 HTTP OpenAPI
+
+
+# =========================================================
+# 第零部分：通用配置读取函数（兼容本地 + Streamlit Cloud）
+# =========================================================
+def get_config(name):
+    """
+    安全读取配置项：
+        1. 优先从 st.secrets 读取（Streamlit Community Cloud 用）
+        2. 读不到再回退到 os.getenv()（本地开发用）
+        3. 任何异常都走回退分支，确保脚本在非 Streamlit 上下文也能运行
+
+    参数 name：配置项名称，例如 "FEISHU_APP_ID"
+    返回：字符串（可能为空字符串），调用方按原方式继续处理
+    """
+    try:
+        return st.secrets[name]
+    except Exception:
+        return os.getenv(name)
 
 
 # =========================================================
@@ -57,9 +81,11 @@ def get_tenant_access_token():
         RuntimeError token 接口返回业务错误
         requests.exceptions.RequestException  网络/HTTP 错误
     """
-    # 1. 读取环境变量
-    app_id = os.environ.get("FEISHU_APP_ID", "").strip()
-    app_secret = os.environ.get("FEISHU_APP_SECRET", "").strip()
+    # 1. 读取配置（兼容 st.secrets 和环境变量）
+    _app_id_raw = get_config("FEISHU_APP_ID")
+    _app_secret_raw = get_config("FEISHU_APP_SECRET")
+    app_id = _app_id_raw.strip() if _app_id_raw else ""
+    app_secret = _app_secret_raw.strip() if _app_secret_raw else ""
 
     # 2. 缺失则明确报错，方便老师排查配置
     if not app_id or not app_secret:
@@ -118,9 +144,11 @@ def save_record(data):
         if not isinstance(data, dict) or not data:
             return {"success": False, "message": "data 必须是非空字典"}
 
-        # ---------- 2. 读取多维表格配置 ----------
-        app_token = os.environ.get("FEISHU_BITABLE_APP_TOKEN", "").strip()
-        table_id = os.environ.get("FEISHU_TABLE_ID", "").strip()
+        # ---------- 2. 读取多维表格配置（兼容 st.secrets 和环境变量） ----------
+        _app_token_raw = get_config("FEISHU_BITABLE_APP_TOKEN")
+        _table_id_raw = get_config("FEISHU_TABLE_ID")
+        app_token = _app_token_raw.strip() if _app_token_raw else ""
+        table_id = _table_id_raw.strip() if _table_id_raw else ""
         if not app_token or not table_id:
             return {
                 "success": False,

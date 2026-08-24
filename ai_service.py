@@ -6,17 +6,41 @@
 为学生生成个性化的分级提示和排障复盘评价。
 任何异常情况下都返回兜底文本，避免 Streamlit 页面崩溃。
 
-环境变量：
+环境变量 / Secrets：
     DASHSCOPE_API_KEY        必须，阿里云百炼 API Key
     DASHSCOPE_WORKSPACE_ID   可选，业务空间 WorkspaceId
+
+    本地开发：从系统环境变量读取
+    Streamlit Community Cloud：从 .streamlit/secrets.toml 读取
+    get_config() 会优先读 st.secrets，读不到再回退到 os.getenv
 
 对外接口：
     generate_hint(...)       生成个性化分级提示（每次学生点提示按钮时调用）
     generate_feedback(...)   生成排障复盘评价（学生最终提交后调用）
 """
 
-import os  # 用于读取环境变量
+import os  # 用于本地开发时读取系统环境变量
+import streamlit as st  # 用于 Streamlit Community Cloud 时读取 st.secrets
 from openai import OpenAI  # 使用官方 openai Python SDK（兼容百炼 OpenAI 模式）
+
+
+# =========================================================
+# 第零部分：通用配置读取函数（兼容本地 + Streamlit Cloud）
+# =========================================================
+def get_config(name):
+    """
+    安全读取配置项：
+        1. 优先从 st.secrets 读取（Streamlit Community Cloud 用）
+        2. 读不到再回退到 os.getenv()（本地开发用）
+        3. 任何异常都走回退分支，确保脚本在非 Streamlit 上下文也能运行
+
+    参数 name：配置项名称，例如 "DASHSCOPE_API_KEY"
+    返回：字符串（可能为空字符串），调用方按原方式继续处理
+    """
+    try:
+        return st.secrets[name]
+    except Exception:
+        return os.getenv(name)
 
 
 # =========================================================
@@ -44,13 +68,14 @@ FALLBACK_FEEDBACK = (
 # 第二部分：内部辅助函数（被两个对外接口共用）
 # =========================================================
 def _get_api_key():
-    """从环境变量读取 API Key，未配置则返回空字符串。"""
-    return os.environ.get("DASHSCOPE_API_KEY", "").strip()
+    """从 st.secrets / 环境变量读取 API Key，未配置则返回空字符串。"""
+    return get_config("DASHSCOPE_API_KEY").strip() if get_config("DASHSCOPE_API_KEY") else ""
 
 
 def _get_workspace_id():
-    """从环境变量读取业务空间 WorkspaceId，未配置则返回空字符串。"""
-    return os.environ.get("DASHSCOPE_WORKSPACE_ID", "").strip()
+    """从 st.secrets / 环境变量读取业务空间 WorkspaceId，未配置则返回空字符串。"""
+    _ws = get_config("DASHSCOPE_WORKSPACE_ID")
+    return _ws.strip() if _ws else ""
 
 
 def _build_client():
