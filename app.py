@@ -397,4 +397,4 @@ if st.session_state.finished:
     st.subheader("六、AI 过程评价")
     st.info(st.session_state.ai_feedback or "暂无 AI 过程评价。")
 
-    st.info("提示：当前阶段仅在页面展示结果，不写入飞书或后端。")
+    # st.info("提示：当前阶段仅在页面展示结果，不写入飞书或后端。")
